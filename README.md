@@ -30,7 +30,7 @@ as browsers refuse to play audio before a user gesture.
 | Simulator state (debug) | <http://localhost:8080/monitors> |
 
 ```bash
-npm test                        # 43 API tests + 13 web tests
+npm test                        # 43 API tests + 15 web tests
 npm run lint
 npm run build
 npm run chaos-test              # outage measurements, see "No data loss" below
@@ -166,7 +166,9 @@ broker honours it.
 - **The broker is anonymous and unencrypted.** It belongs to the simulator; in production it
   would need TLS and credentials.
 - **No authentication.** The brief does not ask for one, so anyone who can reach the API can
-  read patient data and send commands. Ports are bound to localhost by compose. In production:
+  read patient data and send commands. Compose binds PostgreSQL, the broker and the simulator
+  to `127.0.0.1` (`BIND_HOST` to override), so nothing is exposed to the local network. In
+  production:
   OIDC, caregiver roles, an audit trail on acknowledgements and commands, TLS everywhere, and
   a retention policy for health data.
 - **A command is published outside its transaction.** A crash between the write and the publish
@@ -177,6 +179,25 @@ broker honours it.
 - **`measured_at` is the device clock.** Freshness in the UI is judged on the server clock,
   corrected for browser drift, so a monitor with a wrong clock is still shown as live.
 - **Acknowledgement records a name typed by the UI**, not an authenticated identity.
+
+## Security
+
+Checked, not assumed:
+
+- every input validated — HTTP body, query and params through a global `ValidationPipe` with
+  `whitelist` and `forbidNonWhitelisted`, MQTT topic *and* payload through `zod`;
+- all SQL parameterized; the only interpolation left is `CREATE DATABASE` in the test helper,
+  which takes no parameters and whose name is matched against `^[a-z][a-z0-9_]{0,40}$`;
+- a monitor id can never break out of its topic segment: `^[A-Za-z0-9_-]{1,64}$` in the DTO
+  *and* as a `CHECK` on the table, and command topics are built from the id read back from the
+  database, never from the request;
+- `helmet` on, CORS restricted to `CORS_ORIGIN` for HTTP and for the WebSocket separately;
+- rate limits on every route, tighter on the two that write;
+- errors return a generic French sentence and a correlation id, never a stack or SQL;
+- logs carry the monitor id and a reason, never a patient name or a full payload;
+- `npm audit --omit=dev`: 0 vulnerabilities;
+- no `innerHTML`, no `bypassSecurityTrust*`, no `eval`;
+- `.env` is git-ignored and `.env.example` holds no real value; `docs/brief/` is ignored too.
 
 ## What I would do next, by priority
 
