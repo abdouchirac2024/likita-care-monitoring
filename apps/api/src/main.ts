@@ -1,17 +1,31 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
+import { loadEnv } from './config/env.js';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+async function bootstrap(): Promise<void> {
+  // Refuse to start on an invalid configuration rather than failing halfway through.
+  const env = loadEnv();
+
+  const app = await NestFactory.create(AppModule, { bodyParser: true, rawBody: false });
   app.setGlobalPrefix('api');
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.use(helmet());
+  // No '*': only the web app may call the API. The WebSocket sets its own origin.
+  app.enableCors({ origin: env.CORS_ORIGIN, credentials: false });
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true, // an unexpected field is a bug or an attack, not something to ignore
+      transform: true,
+      transformOptions: { enableImplicitConversion: false },
+    }),
+  );
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();
 
-  const port = Number(process.env.API_PORT ?? 3000);
-  await app.listen(port);
-  Logger.log(`API listening on port ${port}`, 'Bootstrap');
+  await app.listen(env.API_PORT);
+  Logger.log(`API listening on port ${env.API_PORT}`, 'Bootstrap');
 }
 await bootstrap();

@@ -129,3 +129,24 @@ What survives unchanged: PUBACK after COMMIT, persistent session, QoS 1, unique 
    and its own tests.
 3. **25 msg/s × 2 parameters** written one by one is 50 inserts/s. Fine, but the "latest value"
    query must be indexed and the history must be bounded, or the dashboard gets slow under load.
+
+## 9. Correction to §5 — measured again on the real stack (19 Dec, 01:30)
+
+Last night's probe suggested the simulator's broker queued messages for a disconnected
+persistent session. **It does not.** Measured on the running API, with `clean: false`, a stable
+`clientId`, QoS 1 and a re-subscribe on every connect:
+
+    API stopped 17 s → 85 messages missing per monitor
+    API stopped 20 s → 63 messages missing per monitor
+
+The broker keeps neither the subscription nor a queue across a disconnect, and publishes with
+`retain: false`. Nothing we can configure changes that: the broker ships inside their image.
+
+So the honest claim is **not** "no message is ever lost end to end". It is:
+
+1. **Nothing is lost once delivered to us** — the PUBACK leaves only after the COMMIT, and a
+   redelivery is absorbed by `vital_reading_dedup`.
+2. **Everything the broker drops is detected and quantified** through `sequence`, stored in
+   `sequence_gap`, and shown in the UI ("aucune perte détectée" / "séquences 1 090 → 1 099").
+
+`clean: false` is kept: it costs nothing and is correct against a broker that does honour it.
