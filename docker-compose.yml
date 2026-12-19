@@ -11,7 +11,9 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-starter}
       POSTGRES_DB: ${DB_NAME:-starter}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      # Bound to the loopback by default: the database holds patient data and needs no
+      # exposure beyond this machine. Override with BIND_HOST if you really need it.
+      - "${BIND_HOST:-127.0.0.1}:${DB_PORT:-5432}:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -24,9 +26,10 @@ services:
     image: ${SIMULATOR_IMAGE:-likitacare/vitals-monitor-simulator:1.0.0}
     restart: unless-stopped
     ports:
-      - "1883:1883" # MQTT over TCP
-      - "9001:9001" # MQTT over WebSocket
-      - "8080:8080" # HTTP: /health, /monitors
+      # The broker is anonymous and unencrypted, so it stays on the loopback too.
+      - "${BIND_HOST:-127.0.0.1}:1883:1883" # MQTT over TCP
+      - "${BIND_HOST:-127.0.0.1}:9001:9001" # MQTT over WebSocket
+      - "${BIND_HOST:-127.0.0.1}:8080:8080" # HTTP: /health, /monitors
     # The image has its own healthcheck on GET /health.
 
 volumes:

@@ -1,127 +1,220 @@
-# Starter : supervision des constantes vitales
+# Vital signs monitoring platform
 
-Monorepo de départ commun à nos exercices techniques : une API **NestJS** et une application web
-**Angular**, avec **PostgreSQL** et un **simulateur de moniteurs** (broker MQTT inclus), le tout
-prêt à lancer en local.
+Five simulated patient monitors publish SpO2 and temperature over MQTT, five times a second
+each. A NestJS API stores every message in PostgreSQL, tracks the alarms the monitors raise,
+and pushes both to an Angular dashboard that rings when a patient needs attention and can send
+commands back to the monitors.
 
-> **Ce que vous devez faire est décrit dans l'énoncé reçu par e-mail.** Ce dépôt ne fait que
-> fournir l'environnement de départ : suivez votre énoncé, il prime sur ce README.
+Built from the [starter](https://gitlab.com/maitre.imms/likitacare-open) for the Likita Care
+technical exercise.
 
-État actuel : l'API expose seulement `GET /api/health`, le web affiche l'état de l'API, et aucune
-connexion MQTT ni accès à la base de données n'est encore en place.
+![Overview of the five monitors](docs/images/overview.png)
 
-## Démarrage en 5 minutes
+The patient detail screen carries the period selector, both charts with their threshold line,
+out-of-range band and alarm markers, a live threshold preview, the event log and the alarm
+timeline:
 
-Prérequis : **Node.js 24+** (avec npm 11) et **Docker** (avec Docker Compose).
+![Patient detail](docs/images/patient-detail.png)
+
+## Run it
+
+Prerequisites: Node.js 24 (npm 11) and Docker with Compose.
 
 ```bash
-cp .env.example .env          # 1. configuration (les valeurs par défaut fonctionnent)
-npm ci                        # 2. dépendances
-docker compose up -d          # 3. PostgreSQL + simulateur de moniteurs
-npm run check-env             # 4. vérifie Node, Docker, la base, le broker et l'arrivée des données
-npm run dev                   # 5. API + web, avec rechargement automatique
+cp .env.example .env            # defaults match docker-compose.yml
+npm ci
+docker compose up -d            # PostgreSQL + the monitor simulator (MQTT broker included)
+npm run migrate -w @starter/api # schema and the five seeded patients
+npm run dev                     # API on :3000, web on :4200
 ```
 
-Ouvrez http://localhost:4200 : la page doit afficher « Serveur connecté ».
+Open <http://localhost:4200>. The dashboard fills within a second; click **Activer le son** once,
+as browsers refuse to play audio before a user gesture.
 
-### Ports
-
-| Service | Adresse | Rôle |
-|---|---|---|
-| Web (Angular) | http://localhost:4200 | Interface ; `/api` est transmis à l'API |
-| API (NestJS) | http://localhost:3000/api/health | Votre backend |
-| PostgreSQL | `localhost:5432` (starter / starter / starter) | Votre base |
-| Broker MQTT (TCP) | `mqtt://localhost:1883` | Données, alarmes, commandes |
-| Broker MQTT (WebSocket) | `ws://localhost:9001` | Même broker, pour un navigateur |
-| Simulateur (HTTP) | http://localhost:8080/monitors | État des 5 moniteurs, pour déboguer |
-
-### Exemple de message
-
-Chaque moniteur publie toutes les 200 ms sur `monitors/MON-001/vitals` :
-
-```json
-{
-  "deviceId": "MON-001",
-  "patientId": "PAT-0001",
-  "sequence": 1042,
-  "timestamp": "2026-12-09T10:15:30.200Z",
-  "scenario": "normal",
-  "spo2": { "value": 97, "unit": "%" },
-  "temperature": { "value": 36.9, "unit": "°C" }
-}
-```
-
-Les alarmes arrivent sur `monitors/{deviceId}/alerts` et les commandes partent sur
-`monitors/{deviceId}/commands`. Tous les messages, commandes et scénarios
-sont décrits dans [`docs/SIMULATEUR.md`](docs/SIMULATEUR.md).
-
-## Contenu
-
-```
-apps/
-  api/   NestJS 12, configuration par variables d'environnement, filtre d'erreurs générique, GET /api/health
-  web/   Angular 22 (standalone, signals, zoneless), page d'accueil vide, proxy /api -> API
-         src/styles/    thème des maquettes : variables SCSS et CSS (couleurs, typographie, espacements)
-         public/sounds/ sons d'alarme (alarm-critical.wav, alarm-technical.wav), servis sous /sounds/
-packages/
-  contracts/   types TypeScript des messages MQTT et des topics (@starter/contracts)
-docs/
-  SIMULATEUR.md   documentation du simulateur : topics, messages, commandes, scénarios
-scripts/
-  check-env.mjs   vérification de l'environnement (npm run check-env)
-docker-compose.yml   PostgreSQL 17 + simulateur de moniteurs
-.env.example         configuration (copier en .env, ne jamais commiter .env)
-```
-
-### Types des messages : `@starter/contracts`
-
-Utilisables dans l'API comme dans le web, pour ne pas se tromper de format :
-
-```ts
-import { topics, type VitalsMessage, type AlertMessage, type Command } from '@starter/contracts';
-
-topics.allVitals;            // 'monitors/+/vitals'
-topics.commands('MON-002');  // 'monitors/MON-002/commands'
-```
-
-Le paquet ne contient que des types et des noms de topics, aucun client MQTT.
-
-### Thème des maquettes
-
-Les couleurs, la typographie et les espacements des maquettes sont dans
-`apps/web/src/styles/_tokens.scss`, et disponibles en variables CSS (`var(--color-alarm)`) :
-
-```scss
-@use 'tokens' as t;
-
-.card { padding: t.$space-4; border-radius: t.$radius-md; }
-.card--alarm { border-color: var(--color-alarm); }
-```
-
-Ils sont modifiables librement.
-
-## Commandes utiles
-
-| Commande | Rôle |
+| What | Where |
 |---|---|
-| `npm run dev` | Lance l'API et le web ensemble (rechargement automatique) |
-| `npm run check-env` | Vérifie l'environnement (Node, Docker, base, broker, données) |
-| `npm run build` | Build de l'API et du web |
-| `npm run lint` | Lint de l'API |
-| `npm test` | Tests unitaires API + web |
-| `npm run test:e2e` | Tests e2e de l'API |
-| `docker compose logs -f simulator` | Journaux du simulateur |
+| Web app | <http://localhost:4200> |
+| API | <http://localhost:3000/api/health> · `/api/health/ready` |
+| Simulator state (debug) | <http://localhost:8080/monitors> |
 
-Vous pouvez aussi lancer chaque application séparément : `npm run start:api` puis
-`npm run start:web`. Si l'API n'est pas démarrée, la page affiche le message d'incident et la
-console Angular affiche `http proxy error ... ECONNREFUSED`.
+```bash
+npm test                        # 43 API tests + 15 web tests
+npm run lint
+npm run build
+npm run chaos-test              # outage measurements, see "No data loss" below
+```
 
-## Conventions déjà en place
+`npm run chaos-test` stops PostgreSQL and freezes the broker while the monitors keep
+publishing. It needs the stack running (`npm run dev` in another terminal) and takes about
+90 seconds.
 
-- **Base de données** : PostgreSQL est fourni par `docker-compose.yml` et les paramètres de
-  connexion sont dans `.env.example` (`DB_*` ou `DATABASE_URL`). Aucun ORM ni driver n'est
-  installé : le choix est libre.
-- **Erreurs** : une erreur inattendue renvoie un message générique et un `correlationId` ; le
-  détail va uniquement dans les logs du serveur (`apps/api/src/common/all-exceptions.filter.ts`).
-- Le code, les commentaires et la documentation technique sont **en anglais** ; l'interface
-  utilisateur est **en français**.
+## Architecture
+
+```mermaid
+flowchart LR
+  SIM["Simulator<br/>5 monitors + MQTT broker"]
+  subgraph API["NestJS API"]
+    C["MqttConsumer<br/>QoS 1, clean:false"]
+    I["IngestionService"]
+    P["SimulatorStateService<br/>polls /monitors"]
+    O["CommandsService<br/>outbox + dispatcher"]
+    G["Socket.IO gateway"]
+  end
+  DB[("PostgreSQL")]
+  WEB["Angular<br/>store with signals"]
+
+  SIM -- "vitals / alerts" --> C --> I
+  I -- "one transaction" --> DB
+  I -- "after COMMIT" --> G --> WEB
+  WEB -- "REST snapshot" --> DB
+  WEB -- "POST /api/commands" --> O --> DB
+  O -- "QoS 1, retain:false" --> SIM
+  P --> DB
+  SIM -. "HTTP state" .-> P
+```
+
+**The path of one reading.** The consumer receives it, validates topic and payload, opens one
+short transaction: insert the reading, detect a hole in `sequence`, touch the monitor. The
+PUBACK leaves only once that transaction is committed. The real-time event is emitted after
+the commit, never from inside it.
+
+**The path of one command.** The browser generates a UUID and posts it. The API writes the row
+first, then a dispatcher publishes it with QoS 1 and no `retain`. `SENT` means the broker has
+it; `CONFIRMED` means the simulator's own state now matches what we asked for.
+
+## No data loss
+
+The guarantee is stated precisely, because the broker is not ours to configure — it ships
+inside the simulator image, speaks MQTT 3.1.1, keeps nothing retained and, as measured below,
+no queue for a disconnected session.
+
+> **Nothing is lost once delivered to us, and everything the broker drops is detected,
+> counted and shown.**
+
+Three mechanisms carry it:
+
+1. **Acknowledge after commit.** MQTT.js sends the PUBACK from inside the `handleMessage`
+   callback, so calling it after `COMMIT` is what makes the promise true. The usual
+   `client.on('message')` listener — and the NestJS MQTT transport built on it — fires
+   *before* and does not wait, so a crash between delivery and commit would lose the message
+   there. Verified in `mqtt@5.18`, `build/lib/handlers/publish.js`.
+2. **Idempotency in the database.** `UNIQUE (monitor_id, sequence, measured_at)` with
+   `ON CONFLICT DO NOTHING`. A redelivery repeats all three values and changes nothing; a
+   simulator restart replays `sequence: 1` with a different `measured_at` and is kept.
+3. **Gap detection.** `sequence` increments by one per monitor, so anything the broker never
+   delivered leaves a hole. Holes are recorded in `sequence_gap` and surfaced in the UI
+   ("aucune perte détectée", "séquences 1 090 → 1 099").
+
+### Measured, on this machine
+
+`npm run chaos-test`, five monitors at five messages per second each:
+
+```
+▶ A. stop PostgreSQL for 15 s while the monitors keep publishing
+
+  monitor   | produced | stored | duplicates | detected missing | unaccounted
+  ----------|----------|--------|------------|------------------|------------
+  MON-001   |      198 |    198 |          0 |                0 |          0
+  MON-002   |      198 |    198 |          0 |                0 |          0
+  MON-003   |      198 |    198 |          0 |                0 |          0
+  MON-004   |      198 |    198 |          0 |                0 |          0
+  MON-005   |      198 |    198 |          0 |                0 |          0
+
+▶ B. freeze the broker for 15 s (docker pause)
+
+  MON-001   |      116 |    116 |          0 |                0 |          0
+  ... same for the other four
+
+✅ No duplicate, and every message not stored is accounted for in sequence_gap.
+```
+
+**PostgreSQL stopped for 15 s costs nothing.** The MQTT connection stays open; the consumer
+simply stops acknowledging, the broker holds the messages in the socket, and they are replayed
+in order on recovery. This is the reason messages are handled one at a time: it gives
+backpressure for free.
+
+**Killing the API process is different.** The TCP connection dies, and the broker keeps no
+session, so whatever is published while we are down is gone. Measured separately, twice:
+
+```
+API stopped 17 s → 85 messages missing per monitor, 85 recorded in sequence_gap
+API stopped 20 s → 63 messages missing per monitor, 63 recorded in sequence_gap
+```
+
+Nothing was lost silently. In production the fix is a broker we control, with a persistent
+session and `max_queued_messages 0`; `clean: false` is already set, so that works the day the
+broker honours it.
+
+### What else was checked
+
+| Failure | Behaviour |
+|---|---|
+| Same message delivered twice | One row. Covered by a test that fails if `ON CONFLICT` is removed. |
+| Unreadable payload | Stored byte for byte in `rejected_message`, never retried, queue keeps moving. |
+| A row PostgreSQL refuses (SQLSTATE 22/23) | Kept aside, not retried. Without this one bad row blocks every topic — it happened, and there is now a test for it. |
+| Alarm raised before we subscribed | Reconciled from `GET /monitors`. The simulator retains nothing, and its scenarios stay at their worst level, so such an alarm would otherwise never appear. |
+| Browser WebSocket drops | The store reloads a full REST snapshot on every reconnection; a lost event changes nothing. |
+| Two commands with the same id | The second returns the first. A different body with the same id answers 409. |
+
+## Choices and trade-offs
+
+| Choice | Why | Given up |
+|---|---|---|
+| `pg` driver and hand-written SQL, no ORM | The guarantee lives in the transaction, the `ON CONFLICT` and the partial unique index. Every line is readable and defensible. | Generated migrations and typed query builders. |
+| One row per message, not per parameter | The simulator sends both parameters under one `sequence`. Splitting them would double the write rate and make gap detection impossible. | A row per parameter would suit a monitor that sends them separately. |
+| Alarms stored as received, never recomputed | The simulator owns the thresholds and the hysteresis. Recomputing would invent a second source of truth. | We cannot alarm on a rule the simulator does not have. |
+| Polling `GET /monitors` every 2 s | The only way to see alarms raised before we subscribed, and the only confirmation a command was applied. | A push mechanism would be lighter; the simulator offers none. |
+| Hand-drawn SVG charts | Threshold line, out-of-range band, alarm markers and hover cursor are a few lines of maths. | A charting library would bring zoom and panning for free. |
+| Integrity enforced in the database | `UNIQUE`, `CHECK`, and a partial unique index for open alarms. Code checks are for readable errors, not correctness. | Stricter schema, less tolerance for malformed history. |
+
+## Known limits
+
+- **Messages published while the API is down are lost at the broker.** They are detected and
+  counted, not recovered. See above.
+- **The broker is anonymous and unencrypted.** It belongs to the simulator; in production it
+  would need TLS and credentials.
+- **No authentication.** The brief does not ask for one, so anyone who can reach the API can
+  read patient data and send commands. Compose binds PostgreSQL, the broker and the simulator
+  to `127.0.0.1` (`BIND_HOST` to override), so nothing is exposed to the local network. In
+  production:
+  OIDC, caregiver roles, an audit trail on acknowledgements and commands, TLS everywhere, and
+  a retention policy for health data.
+- **A command is published outside its transaction.** A crash between the write and the publish
+  sends it twice; the command id travels in the row so a device could ignore duplicates, but
+  the simulator does not read it.
+- **Patient demographics are seeded fiction.** Bed, age, gestational weeks and midwife appear
+  in the mockups but in no MQTT payload.
+- **`measured_at` is the device clock.** Freshness in the UI is judged on the server clock,
+  corrected for browser drift, so a monitor with a wrong clock is still shown as live.
+- **Acknowledgement records a name typed by the UI**, not an authenticated identity.
+
+## Security
+
+Checked, not assumed:
+
+- every input validated — HTTP body, query and params through a global `ValidationPipe` with
+  `whitelist` and `forbidNonWhitelisted`, MQTT topic *and* payload through `zod`;
+- all SQL parameterized; the only interpolation left is `CREATE DATABASE` in the test helper,
+  which takes no parameters and whose name is matched against `^[a-z][a-z0-9_]{0,40}$`;
+- a monitor id can never break out of its topic segment: `^[A-Za-z0-9_-]{1,64}$` in the DTO
+  *and* as a `CHECK` on the table, and command topics are built from the id read back from the
+  database, never from the request;
+- `helmet` on, CORS restricted to `CORS_ORIGIN` for HTTP and for the WebSocket separately;
+- rate limits on every route, tighter on the two that write;
+- errors return a generic French sentence and a correlation id, never a stack or SQL;
+- logs carry the monitor id and a reason, never a patient name or a full payload;
+- `npm audit --omit=dev`: 0 vulnerabilities;
+- no `innerHTML`, no `bypassSecurityTrust*`, no `eval`;
+- `.env` is git-ignored and `.env.example` holds no real value; `docs/brief/` is ignored too.
+
+## What I would do next, by priority
+
+1. **A broker we control**, with a persistent session, `max_queued_messages 0` and disk
+   persistence. That turns "detected and counted" into "nothing lost at all".
+2. **Authentication and an audit trail**, because acknowledging an alarm and changing a
+   threshold are clinical acts.
+3. **Batch inserts above a few hundred messages a second.** One transaction per message is
+   right at 25/s and would not be at 2 500/s.
+4. **Retention and partitioning.** `vital_reading` grows by two million rows a day per ten
+   monitors; monthly partitions and a rollup table would keep history queries flat.
+5. **A real notification path** — the sound is only heard by whoever is looking at the screen.

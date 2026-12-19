@@ -1,20 +1,35 @@
-import { Controller, Get } from '@nestjs/common';
-
-export interface HealthStatus {
-  status: 'ok';
-  uptimeSeconds: number;
-  timestamp: string;
-}
+import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
+import type { Pool } from 'pg';
+import { PG_POOL } from '../database/database.module.js';
+import { MqttConsumerProvider } from '../ingestion/mqtt.provider.js';
 
 @Controller('health')
 export class HealthController {
-  // Reports that the process is up. It does not check any dependency yet.
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    private readonly mqtt: MqttConsumerProvider,
+  ) {}
+
+  /** The process is alive. Used by the starter's web app to show "Serveur connecté". */
   @Get()
-  check(): HealthStatus {
-    return {
-      status: 'ok',
-      uptimeSeconds: Math.round(process.uptime()),
-      timestamp: new Date().toISOString(),
-    };
+  live(): { status: string } {
+    return { status: 'ok' };
+  }
+
+  /** Ready means PostgreSQL answers AND the MQTT subscription was granted at QoS 1. */
+  @Get('ready')
+  async ready(): Promise<{ status: string; database: boolean; mqtt: boolean }> {
+    let database = false;
+    try {
+      await this.pool.query('SELECT 1');
+      database = true;
+    } catch {
+      database = false;
+    }
+    const mqtt = this.mqtt.isReady();
+    if (!database || !mqtt) {
+      throw new ServiceUnavailableException({ status: 'not-ready', database, mqtt });
+    }
+    return { status: 'ready', database, mqtt };
   }
 }

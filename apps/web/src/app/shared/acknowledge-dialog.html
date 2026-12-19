@@ -1,0 +1,44 @@
+<div class="backdrop" (click)="cancel()"></div>
+<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="ack-title">
+  <h2 id="ack-title" class="dialog__title">
+    <span aria-hidden="true">⚠</span>
+    Acquitter l'alarme {{ parameterLabel[alarm().parameter] }} · {{ alarm().bedLabel }}
+  </h2>
+
+  <dl class="facts">
+    <div><dt>Valeur</dt><dd>{{ vital(alarm().raisedValue, alarm().parameter === 'temperature' ? 1 : 0) }} {{ unit[alarm().parameter] }}</dd></div>
+    <div><dt>Seuil</dt><dd>{{ thresholdLabel(alarm().parameter, alarm().operator, alarm().threshold) }}</dd></div>
+    <div><dt>Depuis</dt><dd>{{ since() }}</dd></div>
+    <div><dt>Déclenchée</dt><dd>{{ clock(alarm().raisedAt) }}</dd></div>
+  </dl>
+
+  <fieldset class="reasons">
+    <legend>Motif (obligatoire)</legend>
+    @for (option of reasons; track option.value) {
+      <label class="reason" [class.reason--on]="reason() === option.value">
+        <input type="radio" name="ack-reason" [value]="option.value"
+               [checked]="reason() === option.value" (change)="pick(option.value)" />
+        {{ option.label }}
+      </label>
+    }
+  </fieldset>
+
+  <label class="comment">
+    <span class="visually-hidden">Commentaire facultatif</span>
+    <textarea rows="3" placeholder="Commentaire (facultatif)…" (input)="onComment($event)"></textarea>
+  </label>
+
+  <p class="note">
+    L'acquittement coupe le son, pas l'alarme : elle reste affichée tant que la valeur est hors
+    seuil. Votre nom et l'heure sont enregistrés.
+  </p>
+
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+
+  <div class="actions">
+    <button type="button" class="btn" (click)="cancel()">Annuler</button>
+    <button type="button" class="btn btn--danger" [disabled]="!canSubmit()" (click)="submit()">
+      {{ submitting() ? 'Enregistrement…' : 'Acquitter l\'alarme' }}
+    </button>
+  </div>
+</div>

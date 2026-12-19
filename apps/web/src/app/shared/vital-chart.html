@@ -1,0 +1,70 @@
+@if (points().length === 0) {
+  <p class="empty">Aucune donnée sur cette période.</p>
+} @else {
+  <svg [attr.viewBox]="'0 0 ' + W + ' ' + H" role="img"
+       [attr.aria-label]="'Courbe ' + parameter()"
+       (mousemove)="onMove($event)" (mouseleave)="onLeave()">
+
+    @if (showZone()) {
+      @for (zone of zones(); track $index) {
+        <rect [attr.x]="PAD.left" [attr.y]="zone.y" [attr.width]="W - PAD.left - PAD.right"
+              [attr.height]="zone.height" fill="var(--color-alarm)" opacity="0.07" />
+      }
+    }
+
+    @for (tick of ticks(); track tick.value) {
+      <line [attr.x1]="PAD.left" [attr.y1]="tick.y" [attr.x2]="W - PAD.right" [attr.y2]="tick.y"
+            stroke="var(--color-chart-grid)" stroke-width="1" />
+      <text [attr.x]="PAD.left - 8" [attr.y]="tick.y + 4" text-anchor="end"
+            font-size="11" fill="var(--color-text-muted)">{{ tick.label }}</text>
+    }
+
+    @for (tick of timeTicks(); track tick.label) {
+      <text [attr.x]="tick.x" [attr.y]="H - 6" [attr.text-anchor]="tick.anchor"
+            font-size="11" fill="var(--color-text-muted)">{{ tick.label }}</text>
+    }
+
+    @if (showMarkers()) {
+      @for (marker of markerLines(); track marker.at) {
+        <line [attr.x1]="marker.x" [attr.y1]="PAD.top" [attr.x2]="marker.x" [attr.y2]="H - PAD.bottom"
+              [attr.stroke]="marker.severity === 'critical' ? 'var(--color-alarm)' : 'var(--color-technical)'"
+              stroke-width="1.5" [attr.stroke-dasharray]="marker.acknowledged ? '4 3' : ''" />
+      }
+    }
+
+    @for (threshold of thresholds(); track $index) {
+      <line [attr.x1]="PAD.left" [attr.y1]="thresholdY(threshold.value)"
+            [attr.x2]="W - PAD.right" [attr.y2]="thresholdY(threshold.value)"
+            stroke="var(--color-chart-threshold)" stroke-width="1.5" stroke-dasharray="6 4" />
+    }
+    @for (preview of previewThresholds(); track $index) {
+      <!-- Preview: where the threshold WOULD sit, before anything is sent to the monitor. -->
+      <line [attr.x1]="PAD.left" [attr.y1]="thresholdY(preview.value)"
+            [attr.x2]="W - PAD.right" [attr.y2]="thresholdY(preview.value)"
+            stroke="var(--color-primary)" stroke-width="2" stroke-dasharray="2 4" opacity="0.9" />
+    }
+
+    <polyline [attr.points]="line()" fill="none" [attr.stroke]="color()" stroke-width="2"
+              stroke-linejoin="round" stroke-linecap="round" />
+
+    @if (last(); as point) {
+      <circle [attr.cx]="point.x" [attr.cy]="point.y" r="4" [attr.fill]="color()" />
+    }
+
+    @if (hover(); as point) {
+      <line [attr.x1]="point.x" [attr.y1]="PAD.top" [attr.x2]="point.x" [attr.y2]="H - PAD.bottom"
+            stroke="var(--color-navy)" stroke-width="1" opacity="0.5" />
+      <circle [attr.cx]="point.x" [attr.cy]="point.y" r="5" fill="#fff" [attr.stroke]="color()" stroke-width="2" />
+      <g [attr.transform]="'translate(' + tooltipX(point.x) + ',' + (PAD.top + 6) + ')'">
+        <rect width="172" [attr.height]="markerAt(point) ? 56 : 40" rx="6" fill="var(--color-navy)" opacity="0.95" />
+        <text x="10" y="17" font-size="11" fill="#cdd7e6">{{ hoverTime(point.at) }}</text>
+        <text x="10" y="33" font-size="13" font-weight="700" fill="#fff">{{ hoverLabel(point) }}</text>
+        @if (markerAt(point); as marker) {
+          <text x="10" y="49" font-size="11" fill="#ffd9d9">
+            Alarme n° {{ marker.index }}{{ marker.acknowledged ? ' (acquittée)' : '' }}
+          </text>
+        }
+      </g>
+    }
+  </svg>
+}

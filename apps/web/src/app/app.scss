@@ -1,14 +1,52 @@
-:host {
-  display: block;
-  min-height: 100vh;
-  font-family: system-ui, sans-serif;
-  background: #f5f7fa;
-  color: #1f2933;
-}
+:host { display: block; min-height: 100vh; background: var(--color-bg); }
+
 .topbar {
-  padding: 1rem 1.5rem;
-  background: #0b4f6c;
-  color: #fff;
-  h1 { margin: 0; font-size: 1.25rem; }
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px 24px; background: var(--color-navy); color: #fff; flex-wrap: wrap;
 }
-.content { padding: 1.5rem; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.logo { font-size: 22px; opacity: 0.9; }
+.topbar h1 { margin: 0; font-size: 16px; font-weight: 700; }
+.topbar p { margin: 0; font-size: 12px; opacity: 0.7; }
+
+.status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.clock { font-size: 13px; opacity: 0.85; font-variant-numeric: tabular-nums; }
+
+.live {
+  display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px;
+  border-radius: 999px; background: rgba(255, 255, 255, 0.12); font-size: 12px; font-weight: 600;
+}
+.live .dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
+.live--off { background: var(--color-alarm); }
+.live--off .dot { background: #fff; }
+
+.sound {
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; cursor: pointer;
+  border-radius: 999px; font-size: 12px; font-weight: 600; font-family: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.1); color: #fff;
+}
+.sound:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); }
+.sound:disabled { opacity: 0.55; cursor: default; }
+.sound--blocked { background: var(--color-technical); border-color: var(--color-technical); color: #1b1200; }
+.sound--muted { background: #fff; color: var(--color-navy); }
+
+.banner {
+  margin: 0; padding: 10px 24px; background: var(--color-alarm); color: #fff;
+  font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px;
+}
+
+.tabs { display: flex; gap: 4px; padding: 0 24px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
+.tabs a {
+  display: inline-flex; align-items: center; gap: 7px; padding: 12px 14px; text-decoration: none;
+  color: var(--color-text-muted); font-size: 14px; font-weight: 600; border-bottom: 2px solid transparent;
+}
+.tabs a:hover { color: var(--color-text); }
+.tabs a.active { color: var(--color-primary); border-bottom-color: var(--color-primary); }
+.pill {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--color-alarm);
+  color: #fff; font-size: 11px; display: inline-flex; align-items: center; justify-content: center;
+}
+
+.content { padding: 24px; }
+/* Values are greyed while disconnected so nothing stale can read as live. */
+.content.stale { opacity: 0.65; }

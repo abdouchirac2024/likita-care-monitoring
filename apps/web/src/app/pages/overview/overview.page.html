@@ -1,0 +1,135 @@
+<h2 class="title">Vue d'ensemble</h2>
+<p class="subtitle">{{ counters().total }} moniteurs · les patients en alarme sont affichés en premier</p>
+
+<section class="kpis" aria-label="Indicateurs">
+  <article class="kpi">
+    <p class="kpi__label">Moniteurs actifs</p>
+    <p class="kpi__value">{{ counters().running }} / {{ counters().total }}
+      <span class="kpi__hint">{{ counters().stopped }} arrêté{{ counters().stopped > 1 ? 's' : '' }}</span>
+    </p>
+  </article>
+  <article class="kpi">
+    <p class="kpi__label">Alarmes actives</p>
+    <p class="kpi__value kpi__value--alarm">{{ counters().criticalAlarms }}
+      <span class="kpi__hint">seuil franchi</span>
+    </p>
+  </article>
+  <article class="kpi">
+    <p class="kpi__label">Alertes techniques</p>
+    <p class="kpi__value kpi__value--technical">{{ counters().technicalAlarms }}
+      <span class="kpi__hint">capteur débranché</span>
+    </p>
+  </article>
+  <article class="kpi">
+    <p class="kpi__label">Dernière donnée reçue</p>
+    <p class="kpi__value" [class.kpi__value--alarm]="counters().missingMessages > 0">
+      {{ counters().lastSeenSeconds === null ? '– –' : counters().lastSeenSeconds + ' s' }}
+      <span class="kpi__hint">
+        @if (counters().missingMessages > 0) {
+          {{ counters().missingMessages }} message(s) non reçus
+        } @else { aucune perte détectée }
+      </span>
+    </p>
+  </article>
+</section>
+
+<div class="toolbar">
+  <div class="chips" role="group" aria-label="Filtrer les moniteurs">
+    <button type="button" [class.on]="filter() === 'all'" (click)="setFilter('all')">Tous · {{ counters().total }}</button>
+    <button type="button" [class.on]="filter() === 'alarm'" (click)="setFilter('alarm')">En alarme · {{ counters().inAlarm }}</button>
+    <button type="button" [class.on]="filter() === 'stable'" (click)="setFilter('stable')">Stables · {{ counters().stable }}</button>
+    <button type="button" [class.on]="filter() === 'stopped'" (click)="setFilter('stopped')">Arrêtés · {{ counters().stopped }}</button>
+  </div>
+  <label class="search">
+    <span class="visually-hidden">Rechercher un lit ou un patient</span>
+    <input type="search" placeholder="Rechercher un lit ou un patient" (input)="onSearch($event)" />
+  </label>
+</div>
+
+@if (store.loading()) {
+  <p class="state">Chargement des moniteurs…</p>
+} @else if (store.error()) {
+  <p class="state state--error" role="alert">{{ store.error() }}</p>
+} @else {
+  <div class="layout">
+    <section class="cards" aria-label="Moniteurs">
+      @for (monitor of visible(); track monitor.monitorId) {
+        <article class="card" [class]="'card--' + monitor.status">
+          @if (banner(monitor); as info) {
+            <p class="card__banner" [class]="'card__banner--' + info.kind">
+              <span aria-hidden="true">{{ info.kind === 'technical' ? '⚡' : '⚠' }}</span> {{ info.text }}
+            </p>
+          }
+          <div class="card__body">
+            <header class="card__head">
+              <div>
+                <a class="card__bed" [routerLink]="['/patients', monitor.monitorId]">{{ monitor.bedLabel }}</a>
+                <p class="card__ids">{{ monitor.patientId }} · {{ monitor.monitorId }}</p>
+                <p class="card__ids">{{ monitor.ageYears }} ans · {{ monitor.gestationalWeeks }} SA</p>
+              </div>
+              <app-status-badge [status]="monitor.status" />
+            </header>
+
+            <div class="vitals">
+              <div class="vitals__box" [class.vitals__box--alarm]="monitor.status === 'alarm'">
+                <p class="vitals__label">SpO2</p>
+                <p class="vitals__value">{{ vital(monitor.spo2) }}<span class="vitals__unit">%</span></p>
+              </div>
+              <div class="vitals__box">
+                <p class="vitals__label">Température</p>
+                <p class="vitals__value">{{ vital(monitor.temperature, 1) }}<span class="vitals__unit">°C</span></p>
+              </div>
+            </div>
+
+            <div class="spark">
+              <span class="spark__label">SpO2</span>
+              <app-sparkline [points]="monitor.sparkSpo2" [threshold]="spo2Threshold(monitor)"
+                             color="var(--color-chart-spo2)" />
+            </div>
+            <div class="spark">
+              <span class="spark__label">T°</span>
+              <app-sparkline [points]="monitor.sparkTemperature" [threshold]="temperatureThreshold(monitor)"
+                             color="var(--color-chart-temperature)" />
+            </div>
+
+            <p class="card__foot">
+              @if (monitor.status === 'stopped') {
+                Envoi arrêté · dernière mesure {{ elapsed(monitor.secondsSinceLastReading) }}
+              } @else if (monitor.status === 'signal-lost') {
+                Signal perdu · dernière donnée {{ elapsed(monitor.secondsSinceLastReading) }}
+              } @else {
+                Dernière donnée il y a {{ elapsed(monitor.secondsSinceLastReading) }} ·
+                séquence {{ monitor.lastSequence ?? '– –' }}
+              }
+            </p>
+          </div>
+        </article>
+      } @empty {
+        <p class="state">Aucun moniteur ne correspond à ce filtre.</p>
+      }
+    </section>
+
+    <aside class="panel" aria-label="Alarmes en cours">
+      <header class="panel__head">
+        <h3>Alarmes en cours</h3>
+        <span class="panel__count">{{ activeAlarms().length }}</span>
+      </header>
+      @for (alarm of activeAlarms(); track alarm.alertId) {
+        <a class="alarm" [class.alarm--technical]="alarm.type === 'technical'"
+           [routerLink]="['/patients', alarm.monitorId]">
+          <span class="alarm__icon" aria-hidden="true">{{ alarm.type === 'technical' ? '⚡' : '⚠' }}</span>
+          <span class="alarm__text">
+            <strong>{{ alarm.bedLabel }} · {{ parameterLabel[alarm.parameter] }}
+              {{ vital(alarm.raisedValue, alarm.parameter === 'temperature' ? 1 : 0) }}</strong>
+            <span>{{ alarm.type === 'technical' ? 'Alerte technique' : 'Seuil ' + thresholdLabel(alarm.parameter, alarm.operator, alarm.threshold) }}
+              @if (alarm.acknowledgedAt) { · acquittée } @else { · non acquittée }</span>
+          </span>
+          <span class="alarm__age">{{ alarmAge(alarm.raisedAt) }}</span>
+        </a>
+      } @empty {
+        <p class="panel__empty">Aucune alarme en cours.</p>
+      }
+      <a class="panel__link" routerLink="/alarmes">Voir l'historique des alarmes</a>
+    </aside>
+  </div>
+}
