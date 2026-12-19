@@ -8,6 +8,14 @@ commands back to the monitors.
 Built from the [starter](https://gitlab.com/maitre.imms/likitacare-open) for the Likita Care
 technical exercise.
 
+![Overview of the five monitors](docs/images/overview.png)
+
+The patient detail screen carries the period selector, both charts with their threshold line,
+out-of-range band and alarm markers, a live threshold preview, the event log and the alarm
+timeline:
+
+![Patient detail](docs/images/patient-detail.png)
+
 ## Run it
 
 Prerequisites: Node.js 24 (npm 11) and Docker with Compose.
