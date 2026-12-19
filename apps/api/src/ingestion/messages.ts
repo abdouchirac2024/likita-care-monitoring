@@ -8,7 +8,9 @@ import { z } from 'zod';
 export const VITALS_TOPIC = /^monitors\/([A-Za-z0-9_-]{1,64})\/vitals$/;
 export const ALERTS_TOPIC = /^monitors\/([A-Za-z0-9_-]{1,64})\/alerts$/;
 
-const measurement = z.object({ value: z.number(), unit: z.string().max(8) });
+/** Bounds mirror the database CHECK constraints, so a bad value is caught before SQL. */
+const measurement = (min: number, max: number) =>
+  z.object({ value: z.number().min(min).max(max), unit: z.string().max(8) });
 
 export const vitalsSchema = z.object({
   deviceId: z.string().min(1).max(64),
@@ -16,8 +18,8 @@ export const vitalsSchema = z.object({
   sequence: z.number().int().nonnegative(),
   timestamp: z.string().min(1),
   scenario: z.string().max(64).optional(),
-  spo2: measurement.nullable().optional(),
-  temperature: measurement.nullable().optional(),
+  spo2: measurement(0, 100).nullable().optional(),
+  temperature: measurement(0, 60).nullable().optional(),
 });
 export type VitalsPayload = z.infer<typeof vitalsSchema>;
 

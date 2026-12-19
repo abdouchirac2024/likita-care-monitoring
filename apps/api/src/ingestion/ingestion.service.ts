@@ -57,7 +57,29 @@ export class IngestionService {
       return;
     }
 
-    const after = await this.repository.inTransaction(async (tx: PoolClient) => {
+    let after: AfterCommit;
+    try {
+      after = await this.store(monitorId, payload, measuredAt, message);
+    } catch (error) {
+      // Retrying data PostgreSQL refuses would block the queue forever: keep it aside instead.
+      if (isPermanentDataError(error)) {
+        await this.repository.reject(message.topic, message.payload, `DATABASE_REFUSED_${error.code}`);
+        return;
+      }
+      throw error; // transient (database down, deadlock): the broker will deliver it again
+    }
+
+    // Emitted after the commit, never from inside the transaction.
+    for (const emit of after) emit();
+  }
+
+  private async store(
+    monitorId: string,
+    payload: ReturnType<typeof vitalsSchema.parse>,
+    measuredAt: Date,
+    message: IncomingMessage,
+  ): Promise<AfterCommit> {
+    return this.repository.inTransaction(async (tx: PoolClient) => {
       const monitor = await this.repository.lockMonitor(tx, monitorId);
       if (!monitor) {
         await this.rejectInTx(tx, message, 'UNKNOWN_MONITOR');
@@ -89,9 +111,6 @@ export class IngestionService {
       emits.push(() => this.realtime.emit('reading.created', reading));
       return emits;
     });
-
-    // Emitted after the commit, never from inside the transaction.
-    for (const emit of after) emit();
   }
 
   private async handleAlert(message: IncomingMessage, monitorId: string): Promise<void> {
@@ -139,4 +158,10 @@ export class IngestionService {
       reason,
     ]);
   }
+}
+
+/** SQLSTATE class 22 (data exception) and 23 (integrity violation) are permanent for this row. */
+function isPermanentDataError(error: unknown): error is { code: string } {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^2[23]/.test(code);
 }
