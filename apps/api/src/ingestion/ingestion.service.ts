@@ -130,14 +130,25 @@ export class IngestionService {
       return;
     }
 
-    const changed = await this.repository.inTransaction(async (tx: PoolClient) => {
-      const monitor = await this.repository.lockMonitor(tx, monitorId);
-      if (!monitor) {
-        await this.rejectInTx(tx, message, 'UNKNOWN_MONITOR');
-        return false;
+    let changed: boolean;
+    try {
+      changed = await this.repository.inTransaction(async (tx: PoolClient) => {
+        const monitor = await this.repository.lockMonitor(tx, monitorId);
+        if (!monitor) {
+          await this.rejectInTx(tx, message, 'UNKNOWN_MONITOR');
+          return false;
+        }
+        return this.repository.upsertAlarm(tx, monitorId, monitor.patientId, payload, at);
+      });
+    } catch (error) {
+      // Without this, a row PostgreSQL refuses is retried forever and blocks every other
+      // message behind it — vitals included, because they share the one consumer.
+      if (isPermanentDataError(error)) {
+        await this.repository.reject(message.topic, message.payload, `DATABASE_REFUSED_${error.code}`);
+        return;
       }
-      return this.repository.upsertAlarm(tx, monitorId, monitor.patientId, payload, at);
-    });
+      throw error;
+    }
 
     if (changed) {
       this.realtime.emit('alarm.changed', {

@@ -158,13 +158,15 @@ export class IngestionRepository {
     const cleared = payload.state === 'cleared';
 
     if (!cleared) {
-      // A reconciled alarm stands in for one raised before we subscribed. The real `raised`
-      // message supersedes it, and the partial unique index would reject two open rows.
+      // The simulator keeps at most one active alarm per condition, so a new `raised` means
+      // the previous one ended. Its `cleared` may never have reached us (simulator restart,
+      // broker drop), and the partial unique index refuses two open rows — which would block
+      // the queue forever. Close whatever is still open on this condition first.
       await tx.query(
         `UPDATE alarm SET cleared_at = $4
           WHERE monitor_id = $1 AND parameter = $2 AND COALESCE(operator, 'none') = $3
-            AND cleared_at IS NULL AND source = 'reconciled'`,
-        [monitorId, payload.parameter, payload.operator ?? 'none', at],
+            AND cleared_at IS NULL AND alert_id <> $5`,
+        [monitorId, payload.parameter, payload.operator ?? 'none', at, payload.alertId],
       );
     }
 

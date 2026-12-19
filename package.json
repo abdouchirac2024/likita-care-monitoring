@@ -18,7 +18,8 @@
     "lint": "npm run lint -w @starter/api",
     "test": "npm run test -w @starter/api && npm run test -w @starter/web -- --watch=false",
     "test:e2e": "npm run test:e2e -w @starter/api",
-    "check-env": "node scripts/check-env.mjs"
+    "check-env": "node scripts/check-env.mjs",
+    "chaos-test": "node scripts/chaos-test.mjs"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,

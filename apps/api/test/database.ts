@@ -7,21 +7,28 @@ import { Pool } from 'pg';
  * exactly what we rely on — the unique constraints, the partial index and the transaction.
  */
 const ADMIN_URL = process.env.DATABASE_URL ?? 'postgresql://starter:starter@localhost:5432/starter';
-const TEST_DB = 'starter_test';
-export const TEST_URL = ADMIN_URL.replace(/\/[^/]+$/, `/${TEST_DB}`);
 
-export async function createTestDatabase(): Promise<Pool> {
+/**
+ * One database per spec file: vitest runs files in parallel, and a shared database would let
+ * one file's TRUNCATE wipe rows another file had just inserted. `name` must be a plain
+ * identifier — it is interpolated into CREATE DATABASE, which takes no parameters.
+ */
+export async function createTestDatabase(name: string): Promise<Pool> {
+  if (!/^[a-z][a-z0-9_]{0,40}$/.test(name)) throw new Error(`invalid test database name: ${name}`);
+  const database = `starter_test_${name}`;
+  const url = ADMIN_URL.replace(/\/[^/]+$/, `/${database}`);
+
   const admin = new Pool({ connectionString: ADMIN_URL, max: 1 });
   try {
-    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [TEST_DB]);
-    if (!exists.rowCount) await admin.query(`CREATE DATABASE ${TEST_DB}`);
+    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [database]);
+    if (!exists.rowCount) await admin.query(`CREATE DATABASE ${database}`);
   } finally {
     await admin.end();
   }
   await promisify(execFile)(process.execPath, ['src/database/migrate.ts'], {
-    env: { ...process.env, DATABASE_URL: TEST_URL },
+    env: { ...process.env, DATABASE_URL: url },
   });
-  return new Pool({ connectionString: TEST_URL, max: 4 });
+  return new Pool({ connectionString: url, max: 4 });
 }
 
 /** Between tests: empty the data, keep the schema and the seeded monitors. */

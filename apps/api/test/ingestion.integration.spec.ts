@@ -52,7 +52,7 @@ const count = async (table: string): Promise<number> => {
 };
 
 beforeAll(async () => {
-  pool = await createTestDatabase();
+  pool = await createTestDatabase('ingestion');
   service = new IngestionService(new IngestionRepository(pool), gateway);
 }, 60_000);
 
@@ -175,6 +175,45 @@ describe('alert ingestion', () => {
     const after = (await pool.query('SELECT cleared_at, cleared_value FROM alarm')).rows[0];
     expect(after.cleared_at).toEqual(first);
     expect(after.cleared_value).toBe(92);
+  });
+
+  it('lets a new alarm supersede one left open by a previous simulator run', async () => {
+    // Regression: the simulator restarts with fresh alertIds and never sends `cleared` for
+    // the old ones. The partial unique index then refused the new row, the consumer retried
+    // it forever, and the whole queue — vitals included — stopped moving.
+    await service.handle({ topic: 'monitors/MON-001/alerts', payload: alert() });
+    await service.handle({
+      topic: 'monitors/MON-001/alerts',
+      payload: alert({
+        alertId: '9d1b2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e',
+        timestamp: '2026-12-19T10:30:00.000Z',
+      }),
+    });
+
+    const { rows } = await pool.query('SELECT alert_id, cleared_at FROM alarm ORDER BY raised_at');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].cleared_at).not.toBeNull(); // the orphan was closed
+    expect(rows[1].cleared_at).toBeNull(); // the new one is the open one
+    expect(await count('rejected_message')).toBe(0);
+  });
+
+  it('keeps aside an alert the database refuses instead of retrying it forever', async () => {
+    // A permanent data error must never block the single consumer.
+    const broken = alert({ severity: 'critical', parameter: 'spo2' });
+    await pool.query(
+      `INSERT INTO alarm (alert_id, monitor_id, patient_id, type, severity, parameter, operator,
+                          message, raised_at)
+       VALUES ('11111111-1111-4111-8111-111111111111', 'MON-001', 'PAT-0001', 'threshold',
+               'critical', 'spo2', 'lt', 'blocker', now())`,
+    );
+    await pool.query(`ALTER TABLE alarm ADD CONSTRAINT tmp_reject CHECK (message <> 'SpO2 86 % < 90 %')`);
+    try {
+      await expect(service.handle({ topic: 'monitors/MON-001/alerts', payload: broken })).resolves.toBeUndefined();
+      const { rows } = await pool.query('SELECT reason FROM rejected_message');
+      expect(rows[0].reason).toMatch(/^DATABASE_REFUSED_23/);
+    } finally {
+      await pool.query('ALTER TABLE alarm DROP CONSTRAINT tmp_reject');
+    }
   });
 
   it('allows only one open alarm per monitor and condition', async () => {

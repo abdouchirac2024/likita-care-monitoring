@@ -19,7 +19,7 @@ const insertAlarm = async (over: Record<string, unknown> = {}): Promise<void> =>
 };
 
 beforeAll(async () => {
-  pool = await createTestDatabase();
+  pool = await createTestDatabase('alarms');
   repository = new AlarmsRepository(pool);
 }, 60_000);
 
