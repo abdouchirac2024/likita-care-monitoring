@@ -8,6 +8,7 @@ import { PG_POOL } from '../database/database.module.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import type { CommandPayload, CreateCommandBody } from './commands.dto.js';
 import { validateCommandShape } from './commands.dto.js';
+import { canonical } from './canonical.js';
 import { MqttPublisher } from './mqtt-publisher.js';
 
 /**
@@ -64,7 +65,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
     // Same id already used: a retry returns it, a different body is a client bug.
     const existing = await this.pool.query('SELECT * FROM device_command WHERE id = $1', [body.id]);
     const row = existing.rows[0]!;
-    if (JSON.stringify(row.payload) !== JSON.stringify(body.payload) || row.monitor_id !== body.monitorId) {
+    if (canonical(row.payload) !== canonical(body.payload) || row.monitor_id !== body.monitorId) {
       throw new ConflictException('Cet identifiant de commande est déjà utilisé.');
     }
     return toCommand(row);
@@ -89,7 +90,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
       await this.publishDue();
       await this.confirmApplied();
     } catch (error) {
-      this.logger.warn(`dispatcher tick failed: ${error instanceof Error ? error.message : error}`);
+      this.logger.warn(`dispatcher tick failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.ticking = false;
     }
@@ -166,6 +167,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
     }
   }
 }
+
 
 function isApplied(payload: CommandPayload, state: Record<string, unknown>): boolean {
   const thresholds = (state.thresholds ?? []) as Array<{ parameter: string; operator: string; value: number }>;

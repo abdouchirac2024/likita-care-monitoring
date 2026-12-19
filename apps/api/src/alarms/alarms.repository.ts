@@ -40,7 +40,7 @@ export class AlarmsRepository {
    * The WHERE clause enforces that, so two caregivers clicking at once cannot overwrite
    * each other.
    */
-  async acknowledge(alertId: string, body: AcknowledgeBody): Promise<unknown | null> {
+  async acknowledge(alertId: string, body: AcknowledgeBody): Promise<unknown> {
     const { rows } = await this.pool.query(
       `UPDATE alarm
           SET acknowledged_at = now(), acknowledged_by = $2, ack_reason = $3, ack_comment = $4

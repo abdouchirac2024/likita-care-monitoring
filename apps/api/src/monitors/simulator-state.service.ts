@@ -68,7 +68,7 @@ export class SimulatorStateService implements OnApplicationBootstrap, OnModuleDe
       if (!parsed.success) throw new Error('unexpected /monitors payload');
       await this.apply(parsed.data);
     } catch (error) {
-      this.logger.debug(`simulator state unavailable: ${error instanceof Error ? error.message : error}`);
+      this.logger.debug(`simulator state unavailable: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.running = false;
     }
