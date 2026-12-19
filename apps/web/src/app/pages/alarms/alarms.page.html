@@ -1,0 +1,132 @@
+<header class="head">
+  <div>
+    <h2 class="title">Alarmes et seuils</h2>
+    <p class="subtitle">Historique enregistré · chaque alarme a un début, une fin et une durée</p>
+  </div>
+  <button type="button" class="btn" (click)="exportCsv()">Exporter (CSV)</button>
+</header>
+
+@if (feedback()) { <p class="error" role="alert">{{ feedback() }}</p> }
+
+<div class="chips" role="group" aria-label="Filtrer les alarmes">
+  <button type="button" [class.on]="tab() === 'all'" (click)="setTab('all')">Toutes · {{ counts().all }}</button>
+  <button type="button" [class.on]="tab() === 'active'" (click)="setTab('active')">Actives · {{ counts().active }}</button>
+  <button type="button" [class.on]="tab() === 'critical'" (click)="setTab('critical')">Critiques · {{ counts().critical }}</button>
+  <button type="button" [class.on]="tab() === 'technical'" (click)="setTab('technical')">Techniques · {{ counts().technical }}</button>
+</div>
+
+<div class="card">
+  <table>
+    <caption class="visually-hidden">Historique des alarmes</caption>
+    <thead>
+      <tr>
+        <th scope="col">État</th><th scope="col">Début</th><th scope="col">Moniteur · patient</th>
+        <th scope="col">Paramètre</th><th scope="col">Valeur</th><th scope="col">Seuil</th>
+        <th scope="col">Durée</th><th scope="col">Acquittée par</th><th scope="col"><span class="visually-hidden">Action</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (alarm of rows(); track alarm.alertId) {
+        <tr [class.row--active]="alarm.active">
+          <td>
+            <span class="tag" [class.tag--critical]="alarm.active && alarm.severity === 'critical'"
+                  [class.tag--technical]="alarm.active && alarm.type === 'technical'"
+                  [class.tag--done]="!alarm.active">
+              <span aria-hidden="true">{{ alarm.active ? (alarm.type === 'technical' ? '⚡' : '⚠') : '✓' }}</span>
+              {{ alarm.active ? (alarm.type === 'technical' ? 'Active · technique' : 'Active · critique') : 'Terminée' }}
+            </span>
+          </td>
+          <td class="num">{{ clock(alarm.raisedAt) }}</td>
+          <td>{{ alarm.bedLabel }} · {{ alarm.patientId }}</td>
+          <td>{{ alarm.type === 'technical' ? 'Capteur ' + parameterLabel[alarm.parameter] : parameterLabel[alarm.parameter] }}</td>
+          <td class="num">{{ alarm.raisedValue === null ? '—' : vital(alarm.raisedValue, alarm.parameter === 'temperature' ? 1 : 0) + ' ' + unit[alarm.parameter] }}</td>
+          <td class="num">{{ thresholdLabel(alarm.parameter, alarm.operator, alarm.threshold) }}</td>
+          <td class="num">{{ elapsedOf(alarm) }}</td>
+          <td>
+            @if (alarm.acknowledgedBy) {
+              {{ alarm.acknowledgedBy }} · {{ clock(alarm.acknowledgedAt) }}
+            } @else if (alarm.active) { — } @else { Non acquittée }
+          </td>
+          <td>
+            @if (alarm.active && !alarm.acknowledgedAt) {
+              <button type="button" class="btn btn--danger btn--sm" (click)="openDialog(alarm)">Acquitter</button>
+            }
+          </td>
+        </tr>
+      } @empty {
+        <tr><td colspan="9" class="empty">Aucune alarme pour ce filtre.</td></tr>
+      }
+    </tbody>
+  </table>
+  <p class="count">{{ rows().length }} alarme(s)</p>
+</div>
+
+<section class="card card--spaced">
+  <header class="head">
+    <div>
+      <h3 class="title title--sm">Seuils et envoi par moniteur</h3>
+      <p class="subtitle">
+        Une modification envoie une commande au moniteur ; la ligne affiche « En attente » jusqu'à confirmation.
+      </p>
+    </div>
+  </header>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Moniteur · patient</th><th scope="col">SpO2 &lt;</th>
+        <th scope="col">Température &lt;</th><th scope="col">Température &gt;</th>
+        <th scope="col">SpO2 envoyée</th><th scope="col">Temp. envoyée</th>
+        <th scope="col">Envoi</th><th scope="col"><span class="visually-hidden">Action</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (monitor of store.monitors(); track monitor.monitorId) {
+        <tr>
+          <td>{{ monitor.bedLabel }} · {{ monitor.monitorId }}</td>
+          <td>
+            <input class="num-input" type="number" min="0" max="100" step="1"
+                   [value]="draft(monitor, 'spo2-lt', thresholdOf(monitor, 'spo2', 'lt'))"
+                   (change)="onDraft(monitor.monitorId, 'spo2-lt', $event)"
+                   (blur)="applyThreshold(monitor.monitorId, 'spo2', 'lt', draft(monitor, 'spo2-lt', thresholdOf(monitor, 'spo2', 'lt')))"
+                   [attr.aria-label]="'Seuil SpO2 bas pour ' + monitor.bedLabel" />
+          </td>
+          <td>
+            <input class="num-input" type="number" min="25" max="45" step="0.1"
+                   [value]="draft(monitor, 'temp-lt', thresholdOf(monitor, 'temperature', 'lt'))"
+                   (change)="onDraft(monitor.monitorId, 'temp-lt', $event)"
+                   (blur)="applyThreshold(monitor.monitorId, 'temperature', 'lt', draft(monitor, 'temp-lt', thresholdOf(monitor, 'temperature', 'lt')))"
+                   [attr.aria-label]="'Seuil température bas pour ' + monitor.bedLabel" />
+          </td>
+          <td>
+            <input class="num-input" type="number" min="25" max="45" step="0.1"
+                   [value]="draft(monitor, 'temp-gt', thresholdOf(monitor, 'temperature', 'gt'))"
+                   (change)="onDraft(monitor.monitorId, 'temp-gt', $event)"
+                   (blur)="applyThreshold(monitor.monitorId, 'temperature', 'gt', draft(monitor, 'temp-gt', thresholdOf(monitor, 'temperature', 'gt')))"
+                   [attr.aria-label]="'Seuil température haut pour ' + monitor.bedLabel" />
+          </td>
+          <td>{{ monitor.spo2Enabled ? 'Oui' : 'Non' }}</td>
+          <td>{{ monitor.temperatureEnabled ? 'Oui' : 'Non' }}</td>
+          <td>
+            @if (pendingFor(monitor.monitorId)) {
+              <span class="tag tag--pending"><span aria-hidden="true">⏳</span> En attente…</span>
+            } @else if (monitor.running) {
+              <span class="tag tag--on"><span aria-hidden="true">●</span> Actif</span>
+            } @else {
+              <span class="tag tag--done"><span aria-hidden="true">■</span> Arrêté</span>
+            }
+          </td>
+          <td>
+            <button type="button" class="btn btn--sm" [class.btn--primary]="!monitor.running"
+                    (click)="toggleSending(monitor)">
+              {{ monitor.running ? 'Arrêter' : 'Démarrer' }}
+            </button>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</section>
+
+@if (dialogAlarm(); as alarm) {
+  <app-acknowledge-dialog [alarm]="alarm" [now]="store.now()" (closed)="onDialogClosed($event)" />
+}

@@ -1,0 +1,186 @@
+<a class="back" routerLink="/">‹ Vue d'ensemble</a>
+
+@if (!monitor()) {
+  <p class="state">Chargement du patient…</p>
+} @else {
+  <section class="identity">
+    <div class="identity__who">
+      <span class="avatar" aria-hidden="true">👤</span>
+      <div>
+        <h2>{{ monitor()!.bedLabel }} · {{ monitor()!.patientId }}
+          @if (activeAlarm()) { <span class="tag tag--alarm"><span aria-hidden="true">⚠</span> Alarme</span> }
+          @else if (!monitor()!.running) { <span class="tag"><span aria-hidden="true">■</span> Envoi arrêté</span> }
+          @else { <span class="tag tag--ok"><span aria-hidden="true">●</span> Stable</span> }
+        </h2>
+        <p>{{ monitor()!.displayName }} · {{ monitor()!.ageYears }} ans · {{ monitor()!.parity }} ·
+           {{ monitor()!.gestationalWeeks }} SA · admise à {{ shortClock(monitor()!.admittedAt) }}</p>
+      </div>
+    </div>
+
+    <dl class="identity__meta">
+      <div><dt>Sage-femme</dt><dd>{{ monitor()!.midwife }}</dd></div>
+      <div><dt>Moniteur</dt><dd>
+        <select (change)="selectMonitor($event)" aria-label="Changer de moniteur">
+          @for (m of store.monitors(); track m.monitorId) {
+            <option [value]="m.monitorId" [selected]="m.monitorId === monitor()!.monitorId">{{ m.monitorId }}</option>
+          }
+        </select>
+      </dd></div>
+      <div><dt>Scénario</dt><dd>{{ monitor()!.scenario ?? '– –' }}</dd></div>
+      <div><dt>Dernière donnée</dt><dd>
+        {{ elapsed(monitor()!.secondsSinceLastReading) }} · n° {{ monitor()!.lastSequence ?? '– –' }}
+      </dd></div>
+    </dl>
+
+    <button type="button" class="btn" (click)="toggleSending()">
+      {{ monitor()!.running ? "Arrêter l'envoi" : "Démarrer l'envoi" }}
+    </button>
+  </section>
+
+  @if (commandFeedback()) { <p class="error" role="alert">{{ commandFeedback() }}</p> }
+
+  @if (activeAlarm(); as alarm) {
+    <div class="alarm-banner" [class.alarm-banner--technical]="alarm.type === 'technical'" role="alert">
+      <div>
+        <p class="alarm-banner__title">
+          <span aria-hidden="true">{{ alarm.type === 'technical' ? '⚡' : '⚠' }}</span>
+          {{ alarm.type === 'technical' ? 'Alerte technique' : 'Alarme critique' }} ·
+          {{ parameterLabel[alarm.parameter] }}
+          {{ vital(alarm.raisedValue, alarm.parameter === 'temperature' ? 1 : 0) }} {{ unit[alarm.parameter] }}
+          @if (alarm.operator) { · seuil {{ thresholdLabel(alarm.parameter, alarm.operator, alarm.threshold) }} }
+        </p>
+        <p class="alarm-banner__meta">
+          Depuis {{ alarmAge(alarm.raisedAt) }} · déclenchée à {{ clock(alarm.raisedAt) }} ·
+          @if (episodesInWindow() > 0) { {{ episodesInWindow() }} épisode(s) sur la période · }
+          {{ alarm.acknowledgedAt ? 'acquittée par ' + alarm.acknowledgedBy : 'non acquittée' }}
+        </p>
+      </div>
+      @if (!alarm.acknowledgedAt) {
+        <button type="button" class="btn btn--light" (click)="openDialog()">Acquitter…</button>
+      }
+    </div>
+  }
+
+  <div class="controls">
+    <span class="controls__label">Période</span>
+    <div class="chips">
+      @for (key of periods; track key) {
+        <button type="button" [class.on]="period() === key" (click)="setPeriod(key)">{{ key }}</button>
+      }
+    </div>
+    <label class="check"><input type="checkbox" [checked]="follow()" (change)="toggle('follow')" /> Suivre en direct</label>
+    <label class="check"><input type="checkbox" [checked]="showMarkers()" (change)="toggle('markers')" /> Marqueurs d'alarme</label>
+    <label class="check"><input type="checkbox" [checked]="showZone()" (change)="toggle('zone')" /> Zone normale</label>
+    <span class="controls__hint">Survolez une courbe pour lire une valeur précise</span>
+  </div>
+
+  <div class="layout">
+    <div class="charts">
+      @for (parameter of chartParameters; track parameter) {
+        <article class="chart-card"
+                 [class.chart-card--alarm]="activeAlarm()?.parameter === parameter && activeAlarm()?.type !== 'technical'">
+          <header class="chart-card__head">
+            <div class="chart-card__value">
+              <p class="chart-card__label">{{ parameterLabel[parameter] }}</p>
+              <p class="chart-card__big"
+                 [class.chart-card__big--alarm]="activeAlarm()?.parameter === parameter">
+                {{ vital(parameter === 'spo2' ? monitor()!.spo2 : monitor()!.temperature, parameter === 'temperature' ? 1 : 0) }}
+                <span>{{ unit[parameter] }}</span>
+              </p>
+            </div>
+            @if (stats(); as s) {
+              <dl class="chart-card__stats">
+                <div><dt>Min</dt><dd>{{ vital(s[parameter].min, parameter === 'temperature' ? 1 : 0) }}</dd></div>
+                <div><dt>Max</dt><dd>{{ vital(s[parameter].max, parameter === 'temperature' ? 1 : 0) }}</dd></div>
+                <div><dt>Moyenne</dt><dd>{{ vital(s[parameter].avg, parameter === 'temperature' ? 1 : 0) }}</dd></div>
+                <div><dt>Hors seuils</dt><dd>{{ s[parameter].outOfRangeSeconds }} s</dd></div>
+              </dl>
+            }
+            <span class="tag" [class.tag--alarm]="activeAlarm()?.parameter === parameter" [class.tag--ok]="activeAlarm()?.parameter !== parameter">
+              {{ activeAlarm()?.parameter === parameter ? 'Hors seuil' : 'Dans les seuils' }}
+            </span>
+          </header>
+
+          @if (loadingChart()) {
+            <p class="state">Chargement de la courbe…</p>
+          } @else {
+            <app-vital-chart
+              [readings]="readings()" [parameter]="parameter"
+              [thresholds]="thresholdsFor(parameter)"
+              [previewThresholds]="previewFor(parameter)"
+              [markers]="parameter === 'spo2' ? markers() : []"
+              [showMarkers]="showMarkers()" [showZone]="showZone()"
+              [color]="parameter === 'spo2' ? 'var(--color-chart-spo2)' : 'var(--color-chart-temperature)'" />
+          }
+        </article>
+      }
+
+      <article class="chart-card">
+        <h3 class="chart-card__label">Frise des alarmes · dernière heure</h3>
+        <div class="timeline">
+          @for (band of timeline(); track band.alertId) {
+            <span class="timeline__band" [class]="'timeline__band--' + band.kind"
+                  [style.left.%]="band.left" [style.width.%]="band.width" [title]="band.label"></span>
+          }
+        </div>
+        <div class="timeline__legend">
+          <span><i class="dot dot--critical"></i> Critique</span>
+          <span><i class="dot dot--technical"></i> Technique</span>
+          <span class="timeline__now">maintenant →</span>
+        </div>
+      </article>
+    </div>
+
+    <aside class="side">
+      <section class="panel">
+        <header class="panel__head">
+          <h3>Seuils d'alarme</h3>
+          <span class="tag" [class.tag--preview]="hasDraft()">
+            {{ hasDraft() ? 'Aperçu non appliqué' : 'À jour' }}
+          </span>
+        </header>
+
+        @for (row of thresholdRows; track row.label) {
+          <div class="slider">
+            <label [for]="'t-' + row.parameter + row.operator">{{ row.label }}</label>
+            <div class="slider__row">
+              <input [id]="'t-' + row.parameter + row.operator" type="range"
+                     [min]="row.min" [max]="row.max" [step]="row.step"
+                     [value]="draftValue(row.parameter, row.operator)"
+                     (input)="onThresholdInput(row.parameter, row.operator, $event)" />
+              <output>{{ vital(draftValue(row.parameter, row.operator), row.decimals) }} {{ unit[row.parameter] }}</output>
+            </div>
+            <p class="slider__current">actuel {{ vital(currentThreshold(row.parameter, row.operator), row.decimals) }}</p>
+          </div>
+        }
+
+        <div class="panel__actions">
+          <button type="button" class="btn" [disabled]="!hasDraft()" (click)="cancelDraft()">Annuler</button>
+          <button type="button" class="btn btn--primary" [disabled]="!hasDraft()" (click)="applyDraft()">Appliquer</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <header class="panel__head"><h3>Journal des événements</h3></header>
+        <ol class="log">
+          @for (event of events(); track event.at + event.kind) {
+            <li>
+              <span class="log__time">{{ clock(event.at) }}</span>
+              <span class="log__icon" aria-hidden="true">{{ eventIcon(event.kind) }}</span>
+              <span class="log__text">
+                {{ eventLabel(event) }}
+                @if (eventDetail(event); as detail) { <em>{{ detail }}</em> }
+              </span>
+            </li>
+          } @empty {
+            <li class="log__empty">Aucun événement sur cette période.</li>
+          }
+        </ol>
+      </section>
+    </aside>
+  </div>
+}
+
+@if (dialogAlarm(); as alarm) {
+  <app-acknowledge-dialog [alarm]="alarm" [now]="store.now()" (closed)="onDialogClosed($event)" />
+}

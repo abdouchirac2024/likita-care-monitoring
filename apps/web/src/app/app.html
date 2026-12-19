@@ -1,6 +1,55 @@
 <header class="topbar">
-  <h1>Surveillance des patients</h1>
+  <div class="brand">
+    <span class="logo" aria-hidden="true">✚</span>
+    <div>
+      <h1>Plateforme de surveillance</h1>
+      <p>Maternité · Salle de travail</p>
+    </div>
+  </div>
+
+  <div class="status">
+    <!-- Sound state is always visible: an alarm nobody can hear is an alarm missed. -->
+    @if (sound.blocked()) {
+      <button type="button" class="sound sound--blocked" (click)="enableSound()">
+        <span aria-hidden="true">🔇</span> Son désactivé · Activer le son
+      </button>
+    } @else if (sound.muted()) {
+      <button type="button" class="sound sound--muted" (click)="unmute()">
+        <span aria-hidden="true">🔕</span> Son coupé · {{ sound.mutedSecondsLeft() }} s · Rétablir
+      </button>
+    } @else {
+      <button type="button" class="sound sound--on" (click)="mute()"
+              [disabled]="!sound.required()">
+        <span aria-hidden="true">🔊</span>
+        {{ sound.required() ? 'Couper le son 2 min' : 'Son actif' }}
+      </button>
+    }
+
+    <span class="live" [class.live--off]="!store.connected()">
+      <span class="dot" aria-hidden="true"></span>
+      {{ store.connected() ? 'Live · connecté' : 'Connexion perdue' }}
+    </span>
+    <span class="clock">{{ today() }} · {{ time() }}</span>
+  </div>
 </header>
-<main class="content">
+
+@if (!store.connected()) {
+  <!-- Permanent, not a toast: the values on screen are no longer being refreshed. -->
+  <p class="banner" role="alert">
+    <span aria-hidden="true">⚠</span>
+    Connexion perdue, données non actualisées. Reconnexion automatique en cours…
+  </p>
+}
+
+<nav class="tabs">
+  <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Vue d'ensemble</a>
+  <a routerLink="/patients" routerLinkActive="active">Détail patient</a>
+  <a routerLink="/alarmes" routerLinkActive="active">
+    Alarmes et seuils
+    @if (activeCount() > 0) { <span class="pill">{{ activeCount() }}</span> }
+  </a>
+</nav>
+
+<main class="content" [class.stale]="!store.connected()">
   <router-outlet />
 </main>

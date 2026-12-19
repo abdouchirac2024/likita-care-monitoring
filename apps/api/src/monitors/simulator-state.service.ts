@@ -114,8 +114,12 @@ export class SimulatorStateService implements OnApplicationBootstrap, OnModuleDe
       );
       const inserted = await this.pool.query(
         `INSERT INTO alarm (alert_id, monitor_id, patient_id, type, severity, parameter, operator,
-                            threshold, message, raised_at, source)
-         SELECT gen_random_uuid(), $1, m.patient_id, $2, $3, $4, $5, $6, $7, now(), 'reconciled'
+                            threshold, message, raised_at, source, raised_value)
+         SELECT gen_random_uuid(), $1, m.patient_id, $2, $3, $4, $5, $6, $7, now(), 'reconciled',
+                -- Without this the banner would read "SpO2 – – % < 90 %": take the latest value.
+                (SELECT CASE WHEN $4 = 'spo2' THEN v.spo2 ELSE v.temperature END
+                   FROM vital_reading v WHERE v.monitor_id = $1
+                  ORDER BY v.measured_at DESC, v.id DESC LIMIT 1)
            FROM monitor m WHERE m.id = $1
          ON CONFLICT DO NOTHING`,
         [
@@ -130,6 +134,18 @@ export class SimulatorStateService implements OnApplicationBootstrap, OnModuleDe
             : 'Capteur débranché',
         ],
       );
+      // Self-healing: an alarm reconciled before any reading arrived has no value yet.
+      await this.pool.query(
+        `UPDATE alarm a SET raised_value = (
+             SELECT CASE WHEN a.parameter = 'spo2' THEN v.spo2 ELSE v.temperature END
+               FROM vital_reading v WHERE v.monitor_id = a.monitor_id
+              ORDER BY v.measured_at DESC, v.id DESC LIMIT 1)
+          WHERE a.monitor_id = $1 AND a.parameter = $2
+            AND COALESCE(a.operator, 'none') = $3
+            AND a.cleared_at IS NULL AND a.source = 'reconciled' AND a.raised_value IS NULL`,
+        [state.deviceId, parameter, operator ?? 'none'],
+      );
+
       if (inserted.rowCount) {
         changed = true;
         this.logger.log(`reconciled an alarm raised before we subscribed: ${state.deviceId} ${parameter}`);

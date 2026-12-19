@@ -25,6 +25,8 @@ export interface MonitorSummary {
   activeAlarms: number;
   activeCriticalAlarms: number;
   missingMessages: number;
+  sparkSpo2: number[];
+  sparkTemperature: number[];
 }
 
 export interface ReadingRow {
@@ -54,6 +56,20 @@ export class MonitorsRepository {
                 count(*)::int AS active,
                 count(*) FILTER (WHERE severity = 'critical')::int AS critical
            FROM alarm WHERE cleared_at IS NULL GROUP BY monitor_id
+       ), spark AS (
+         -- Last 40 readings per monitor, so a card shows a trend immediately on load
+         -- instead of waiting a minute for WebSocket events to fill it.
+         SELECT monitor_id,
+                array_agg(spo2 ORDER BY measured_at) FILTER (WHERE spo2 IS NOT NULL) AS spo2,
+                array_agg(temperature ORDER BY measured_at) FILTER (WHERE temperature IS NOT NULL) AS temperature
+           FROM (
+             SELECT monitor_id, measured_at, spo2, temperature,
+                    row_number() OVER (PARTITION BY monitor_id ORDER BY measured_at DESC, id DESC) AS rank
+               FROM vital_reading
+              WHERE measured_at > now() - interval '2 minutes'
+           ) recent
+          WHERE rank <= 40
+          GROUP BY monitor_id
        ), gaps AS (
          SELECT monitor_id, COALESCE(sum(missing_count), 0)::int AS missing
            FROM sequence_gap GROUP BY monitor_id
@@ -65,12 +81,15 @@ export class MonitorsRepository {
               l.spo2, l.temperature, l.measured_at,
               COALESCE(a.active, 0) AS active_alarms,
               COALESCE(a.critical, 0) AS critical_alarms,
-              COALESCE(g.missing, 0) AS missing_messages
+              COALESCE(g.missing, 0) AS missing_messages,
+              COALESCE(sp.spo2, '{}') AS spark_spo2,
+              COALESCE(sp.temperature, '{}') AS spark_temperature
          FROM monitor m
          JOIN patient p ON p.id = m.patient_id
          LEFT JOIN latest l ON l.monitor_id = m.id
          LEFT JOIN alarms a ON a.monitor_id = m.id
          LEFT JOIN gaps   g ON g.monitor_id = m.id
+         LEFT JOIN spark  sp ON sp.monitor_id = m.id
         ORDER BY m.id`,
     );
     return rows.map((r) => ({
@@ -96,6 +115,8 @@ export class MonitorsRepository {
       activeAlarms: r.active_alarms,
       activeCriticalAlarms: r.critical_alarms,
       missingMessages: r.missing_messages,
+      sparkSpo2: (r.spark_spo2 ?? []).map(Number),
+      sparkTemperature: (r.spark_temperature ?? []).map(Number),
     }));
   }
 
