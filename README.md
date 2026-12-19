@@ -18,23 +18,44 @@ timeline:
 
 ## Run it
 
-Prerequisites: Node.js 24 (npm 11) and Docker with Compose.
+Prerequisites: Docker with Compose. Node.js 24 (npm 11) as well for the development loop.
+
+### Everything in containers
 
 ```bash
-cp .env.example .env            # defaults match docker-compose.yml
-npm ci
-docker compose up -d            # PostgreSQL + the monitor simulator (MQTT broker included)
-npm run migrate -w @starter/api # schema and the five seeded patients
-npm run dev                     # API on :3000, web on :4200
+cp .env.example .env            # the defaults work as they are
+docker compose up -d            # PostgreSQL, simulator, migrations, API and web
 ```
 
-Open <http://localhost:4200>. The dashboard fills within a second; click **Activer le son** once,
-as browsers refuse to play audio before a user gesture.
+Open <http://localhost:8081>. Migrations run once in their own one-shot service before the API
+starts, and the API is marked healthy only when PostgreSQL answers *and* the MQTT subscription
+has been granted at QoS 1, so the web container never starts against a half-ready backend.
+
+### Development loop
+
+```bash
+cp .env.example .env
+npm ci
+docker compose up -d db simulator   # only the two dependencies
+npm run migrate -w @starter/api
+npm run dev                          # API on :3000, web on :4200
+```
+
+Open <http://localhost:4200>. Both paths can run side by side: the containerised API publishes
+no port of its own, and the web container listens on 8081 rather than 4200.
+
+In either case, click **Activer le son** once — browsers refuse to play audio before a user
+gesture, and the header says so until you do.
+
+> Run only one API at a time against the broker. Two instances share the MQTT `clientId` and
+> would disconnect each other; the fix is MQTT 5 shared subscriptions, which this broker does
+> not speak.
 
 | What | Where |
 |---|---|
-| Web app | <http://localhost:4200> |
-| API | <http://localhost:3000/api/health> · `/api/health/ready` |
+| Web app (containers) | <http://localhost:8081> |
+| Web app (dev) | <http://localhost:4200> |
+| API (dev) | <http://localhost:3000/api/health> · `/api/health/ready` |
 | Simulator state (debug) | <http://localhost:8080/monitors> |
 
 ```bash
@@ -45,8 +66,7 @@ npm run chaos-test              # outage measurements, see "No data loss" below
 ```
 
 `npm run chaos-test` stops PostgreSQL and freezes the broker while the monitors keep
-publishing. It needs the stack running (`npm run dev` in another terminal) and takes about
-90 seconds.
+publishing. It needs the stack running and takes about 90 seconds.
 
 ## Architecture
 
@@ -187,6 +207,17 @@ broker honours it.
 - **`measured_at` is the device clock.** Freshness in the UI is judged on the server clock,
   corrected for browser drift, so a monitor with a wrong clock is still shown as live.
 - **Acknowledgement records a name typed by the UI**, not an authenticated identity.
+
+## The optional extras, all four
+
+The brief lists four bonuses "only if the rest is done":
+
+| Bonus | Where |
+|---|---|
+| A trend curve per monitor | Sparklines on every overview card, seeded from REST so a card is never blank, then extended live. |
+| Acknowledgement by a caregiver, who and when | `alarm.acknowledged_by` / `acknowledged_at` / `ack_reason`, shown in the alarms table and the event log. |
+| Missing-message detection through `sequence` | `sequence_gap`, surfaced as "aucune perte détectée" and "séquences 1 090 → 1 099". |
+| `docker compose up` starting everything | The containerised path above. |
 
 ## Security
 
