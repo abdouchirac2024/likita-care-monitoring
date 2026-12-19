@@ -32,5 +32,57 @@ services:
       - "${BIND_HOST:-127.0.0.1}:8080:8080" # HTTP: /health, /monitors
     # The image has its own healthcheck on GET /health.
 
+  # One-shot: migrations run once, before the API, never through an ORM "synchronize".
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    # The production image carries only dist/, so run the compiled runner directly.
+    command: ["node", "dist/database/migrate.js"]
+    environment: &api-env
+      NODE_ENV: production
+      API_PORT: 3000
+      DATABASE_URL: postgresql://${DB_USER:-starter}:${DB_PASSWORD:-starter}@db:5432/${DB_NAME:-starter}
+      MQTT_URL: mqtt://simulator:1883
+      SIMULATOR_HTTP_URL: http://simulator:8080
+      MQTT_CLIENT_ID: likita-monitoring-api
+      # Same origin as the web container, which proxies /api and /socket.io.
+      CORS_ORIGIN: http://localhost:${WEB_PORT:-8081}
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    environment: *api-env
+    # No published port: only the web container talks to it, over the compose network.
+    stop_grace_period: 15s
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      simulator: { condition: service_healthy }
+    healthcheck:
+      # Ready only once PostgreSQL answers AND the MQTT subscription is granted at QoS 1.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${WEB_PORT:-8081}:8081"
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      api: { condition: service_healthy }
+
 volumes:
   db-data:
