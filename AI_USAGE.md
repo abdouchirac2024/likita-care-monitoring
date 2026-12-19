@@ -86,7 +86,38 @@ instead of trusting that a successful build meant a working screen.
   that way.
 - `npm run lint`, `npm run build`, and `npx tsc --noEmit` all clean.
 
-## Author's own review
+## What the author decided, and what that changed
 
-*(To complete before sending: which parts you read line by line, what you changed yourself,
-and anything you would have written differently.)*
+The assistant wrote the code. The decisions that shaped it were not its own, and each one is
+visible in the result:
+
+- **`pg` with hand-written SQL, no ORM.** Offered Prisma, Drizzle and TypeORM, the author chose
+  the driver, on the explicit ground that the no-loss guarantee has to stay defensible line by
+  line during the debrief. That decision is why integrity lives in `UNIQUE`, `CHECK` and a
+  partial unique index rather than in a migration generator.
+- **One repository, built from the starter, with the monorepo layout left intact.** The
+  assistant's preparation kit assumed a different structure; the author overruled it.
+- **Private first, public at submission, with the leak disclosed.** The author asked for the
+  git history to be scanned before flipping the switch, and chose to tell Likita Care that
+  `docs/REQUIREMENTS.md` and `docs/UI-SPEC.md` restate their brief, rather than publish
+  quietly.
+- **A reduced perimeter, shipped solidly.** The brief says they prefer that, and the author
+  held the line: the cut list in `docs/UI-SPEC.md` was agreed before any UI code was written.
+- **"Verify, do not claim."** The author asked for a requirement-by-requirement audit rather
+  than a summary. That is what surfaced the one missing bonus — `docker compose up` starting
+  everything — which was then built.
+
+## Honest state of the review
+
+At the time of writing, the author has directed the work, made the decisions above, and read
+the documentation. **A line-by-line reading of the implementation has not yet happened** — it
+is scheduled before the debrief, starting with `apps/api/src/ingestion/`, which is where the
+no-loss guarantee actually lives.
+
+Saying otherwise would be easy and false, and the debrief would find out in ten minutes. The
+brief asks for code the author can explain and modify live; the honest position today is that
+the architecture and its trade-offs are understood and were chosen deliberately, and that the
+implementation detail is being read before the interview rather than after.
+
+*(Author: replace this paragraph once you have read the code, with what you actually read,
+anything you changed yourself, and anything you would have written differently.)*
